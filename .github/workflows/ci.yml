@@ -1,0 +1,84 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [develop, main]
+
+jobs:
+  backend:
+    name: Backend (lint + tests)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: cuadreras
+          POSTGRES_USER: cuadreras
+          POSTGRES_PASSWORD: cuadreras
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U cuadreras"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements/dev.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements/dev.txt
+
+      - name: Lint (ruff)
+        run: ruff check apps config
+
+      - name: Lint (black --check)
+        run: black --check apps config
+
+      - name: Run tests
+        env:
+          DATABASE_URL: postgresql://cuadreras:cuadreras@localhost:55432/cuadreras
+          DJANGO_SECRET_KEY: ci-secret-key
+        run: pytest --no-cov
+
+      - name: Check migrations
+        env:
+          DATABASE_URL: postgresql://cuadreras:cuadreras@localhost:55432/cuadreras
+          DJANGO_SECRET_KEY: ci-secret-key
+        run: python manage.py makemigrations --check --dry-run
+
+  frontend:
+    name: Frontend (analyze + tests + build web)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Analyze
+        run: flutter analyze
+
+      - name: Tests
+        run: flutter test
+
+      - name: Build web
+        run: flutter build web
